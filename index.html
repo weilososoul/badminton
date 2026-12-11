@@ -58,6 +58,7 @@
   th{background:#f0fdf9;color:var(--teal-dark);font-size:.85em}
   .feeInput{width:80px;padding:3px 6px;border:1px dashed #f59e0b;border-radius:6px;font:inherit;font-size:.92em;text-align:right;background:#fffbeb;color:#92400e}
   .shuttleInput{width:80px;padding:3px 6px;border:1px dashed #2dd4bf;border-radius:6px;font:inherit;font-size:.92em;text-align:right;background:#f0fdf9;color:var(--teal-dark)}
+  .keyInput{-webkit-text-security:disc} /* 遮住個 key 嚟睇，但係 text 類型令瀏覽器唔會當係密碼叫你儲存 */
   td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   .pos{color:var(--ok);font-weight:700}
   .neg{color:var(--bad);font-weight:700}
@@ -98,7 +99,7 @@
 <div class="wrap">
   <header>
     <h1>🏸 羽毛球計數器</h1>
-    <p>貼個清單落去，自動計出每人應付 / 應收。 <span style="color:#b6c5c1;font-size:.85em">· 版本 23Oct-C</span></p>
+    <p>貼個清單落去，自動計出每人應付 / 應收。 <span style="color:#b6c5c1;font-size:.85em">· 版本 11Dec-A</span></p>
   </header>
 
   <div class="card" id="formCard">
@@ -190,7 +191,7 @@
           </div>
         </div>
         <label for="aiKey">API Key</label>
-        <input type="password" id="aiKey" placeholder="只會存喺你部機嘅瀏覽器（localStorage）">
+        <input type="text" id="aiKey" class="keyInput" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="只會存喺你部機嘅瀏覽器（localStorage）">
         <p class="hint">規則解析唔到嗰陣，可以撳「用 AI 重新解析」叫 AI 幫手讀清單（淨係解析，計數照舊喺本機做）。部分服務瀏覽器直連可能會 CORS 錯，咁就要用第二個供應商或者代理。</p>
       </details>
       <details style="margin-top:12px">
@@ -208,7 +209,7 @@
           </div>
           <div>
             <label for="sbKey">anon public key</label>
-            <input type="password" id="sbKey" placeholder="Dashboard → Settings → API">
+            <input type="text" id="sbKey" class="keyInput" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Dashboard → Settings → API">
           </div>
         </div>
         <div class="btnrow" style="margin-top:8px">
@@ -1014,7 +1015,7 @@ function render(parsed, result, source, doScroll){
   $('balanceBox').innerHTML = balHtml;
 
   const dl = $('nameOptions');
-  dl.innerHTML = [...new Set(result.everyone.map(p => esc(p.name)))].map(n => `<option value="${n}">`).join('');
+  dl.innerHTML = [...new Set(result.everyone.map(p => p.name))].sort(nameCmp).map(n => `<option value="${esc(n)}">`).join('');
 
   $('waPreview').value = buildWhatsAppText(result);
   $('copyNote').textContent = '';
@@ -1199,13 +1200,21 @@ function formSlots(){
   for (let h = tr.start; h < tr.end; h++) slots.push({ s: h, e: h + 1 });
   return { tr, slots };
 }
+// 名字排序：英文 A-Z 行先，中文名排後（跟繁體筆劃）；淨係影響顯示同砌出嚟嘅清單，唔會郁 save 咗嘅數據
+const isHan = s => /[\u3400-\u9fff]/.test(String(s).charAt(0));
+const nameCmp = (a, b) => {
+  const ha = isHan(a), hb = isHan(b);
+  if (ha !== hb) return ha ? 1 : -1;
+  return ha ? a.localeCompare(b, 'zh-Hant') : a.localeCompare(b, 'en');
+};
+const sortedRoster = () => [...formState.roster].sort(nameCmp);
 function renderRoster(){
   const box = $('fRoster');
   if (!formState.roster.length){
     box.innerHTML = '<span class="hint">名單係空嘅 —— 喺下面打個名撳 Enter（例如 Red），下次 tick 返就得</span>';
     return;
   }
-  box.innerHTML = formState.roster.map(n => {
+  box.innerHTML = sortedRoster().map(n => {
     const on = formState.ticks[n] ? ' on' : '';
     return `<span class="chipwrap${on}">`
       + `<label class="chip"><input type="checkbox" class="pchk" data-name="${esc(n)}" ${formState.ticks[n] ? 'checked' : ''}>${esc(n)}<select class="psel" data-name="${esc(n)}" title="打邊段時間"></select></label>`
@@ -1218,13 +1227,13 @@ function renderRoster(){
 function renderBookers(){
   const box = $('fBookers');
   const fs = formSlots();
-  const bookers = formState.roster.filter(n => formState.bookTicks[n]);
+  const bookers = sortedRoster().filter(n => formState.bookTicks[n]);
   let html = '';
   if (!formState.roster.length){
     html += '<span class="hint">名單係空嘅 —— 喺下面「有邊個打」度打個名撳 Enter，個人會喺埋呢度出現</span>';
   } else {
     html += '<div class="chips">'
-      + formState.roster.map(n => {
+      + sortedRoster().map(n => {
           const on = formState.bookTicks[n] ? ' on' : '';
           return `<span class="chipwrap${on}">`
             + `<label class="chip"><input type="checkbox" class="b2chk" data-name="${esc(n)}" ${formState.bookTicks[n] ? 'checked' : ''}>${esc(n)}</label>`
@@ -1272,9 +1281,9 @@ function buildFormText(){
   if (!d){ alert('揀咗日期先。'); return null; }
   const fs = formSlots();
   if (!fs){ alert('「時間」唔多對路 —— 照「下午7-9」「7-9pm」「7時-9時」咁樣填試下。'); return null; }
-  const bookers = formState.roster.filter(n => formState.bookTicks[n]);
+  const bookers = sortedRoster().filter(n => formState.bookTicks[n]);
   if (!bookers.length){ alert('Tick 埋邊個 book 場先。'); return null; }
-  const played = formState.roster.filter(n => formState.ticks[n]);
+  const played = sortedRoster().filter(n => formState.ticks[n]);
   if (!played.length){ alert('Tick 埋邊個打先（冇人打點計 😅）。'); return null; }
 
   const [yy, mm, dd] = d.split('-').map(Number);
@@ -1312,12 +1321,72 @@ function buildFormText(){
   });
   return L.join('\n');
 }
+
+/* ---- ✏️ 改現有嗰單：將清單文字反填返入表格（日期／時間／book 場／打波人全部），改完再計就會取代舊嗰單 ---- */
+
+let editTargetId = null; // 改緊邊單記錄 —— 計完數就會用新嗰單取代佢（tombstone 會同步去晒所有機）
+
+function loadTextIntoForm(text){
+  const parsed = parseList(String(text));
+  const src = String(text);
+  if (parsed.issues.some(i => i.level === 'error')) return false;
+  // 同一 booker 嘅場要有同一時間段先至安全（表格模式表達唔到「兩個場各 book 唔同鐘」）
+  const spans = {};
+  for (const b of parsed.bookings) (spans[b.name] = spans[b.name] || new Set()).add(b.start + '-' + b.end);
+  if (Object.values(spans).some(s => s.size > 1)) return false;
+  // 日期（dd/mm/yyyy；冇年份就當今年）
+  const dm = src.match(/^\s*日期\s*[:：]\s*(\d{1,2})\s*[\/-]\s*(\d{1,2})\s*(?:[\/-]\s*(\d{2,4})?)?\s*(?:\(|$)/m);
+  if (!dm) return false;
+  let yy = dm[3] ? +dm[3] : new Date().getFullYear();
+  if (yy < 100) yy += 2000;
+  $('fDate').value = `${yy}-${String(+dm[2]).padStart(2, '0')}-${String(+dm[1]).padStart(2, '0')}`;
+  const tm = (src.match(/^\s*時間\s*[:：]\s*(.+)$/m) || [])[1];
+  if (tm) $('fTime').value = tm.trim();
+  const fs = formSlots();
+  if (!fs) return false;
+  // 名單唔夠就自動加（唔會刪走任何已有嘅名）
+  for (const n of parsed.bookings.map(b => b.name).concat(parsed.players.map(p => p.name)))
+    if (n && !formState.roster.includes(n)) formState.roster.push(n);
+  // book 場：每個 booking 一個場；嗰個 booker 啲鐘 = 佢啲場開緊嘅鐘（冇 cover 嘅鐘要明確 false，唔係會當晒全 tick）
+  formState.bookTicks = {}; formState.bookCfg = {};
+  for (const b of parsed.bookings){
+    formState.bookTicks[b.name] = true;
+    if (!formState.bookCfg[b.name]) formState.bookCfg[b.name] = { courts: 0, hours: [] };
+    const cfg = formState.bookCfg[b.name];
+    cfg.courts += 1;
+    fs.slots.forEach((sl, i) => { if (b.start <= sl.s && sl.e <= b.end) cfg.hours[i] = true; });
+  }
+  for (const k of Object.keys(formState.bookCfg))
+    fs.slots.forEach((_, i) => { const c = formState.bookCfg[k]; if (!c.hours[i]) c.hours[i] = false; });
+  // 打波人：tick 返；唔係打足全場就記低佢嗰段
+  formState.ticks = {}; formState.times = {};
+  const fullV = fs.tr.start + '-' + fs.tr.end;
+  for (const p of parsed.players){
+    formState.ticks[p.name] = true;
+    const lab = p.start + '-' + p.end;
+    if (lab !== fullV) formState.times[p.name] = lab;
+  }
+  renderRoster(); renderBookers(); saveForm();
+  return true;
+}
+function finishEdit(){
+  if (editTargetId == null) return;
+  const oldId = editTargetId;
+  editTargetId = null;
+  // 等新記錄寫好先攞走舊嗰單（tombstone 令第二部機都唔會翻生）
+  setTimeout(() => {
+    addTombIds([oldId]);
+    const list = loadHist();
+    if (list.some(r => r.id === oldId)){ saveHistList(list.filter(r => r.id !== oldId)); renderHist(); }
+  }, 800);
+}
 $('btnFormCalc').addEventListener('click', () => {
   const text = buildFormText();
   if (!text) return;
   $('input').value = text;
   saveSettings();
   runCalc(false);
+  finishEdit(); // 如果係「✏️ 改」攞入嚟嘅，新嗰單會取代舊嗰單
 });
 $('btnFormAll').addEventListener('click', () => {
   formState.roster.forEach(n => formState.ticks[n] = true);
@@ -1340,7 +1409,7 @@ function renderBasket(){
     const dm = t.match(/^日期：(.+)$/m);
     const pm = (t.match(/^\d+\.\S/gm) || []).length;
     return `<span class="chipwrap on">`
-      + `<span class="chip" style="cursor:default">${esc(dm ? dm[1] : '第' + (i + 1) + '日')} · ${pm}人</span>`
+      + `<span class="chip basketChip" data-i="${i}" title="撳佢 = 攞返入去個表格改" style="cursor:pointer">${esc(dm ? dm[1] : '第' + (i + 1) + '日')} · ${pm}人</span>`
       + `<button type="button" class="basketx" data-i="${i}" title="撤走呢日">✕</button>`
       + `</span>`;
   }).join('');
@@ -1353,9 +1422,15 @@ $('btnAddBasket').addEventListener('click', () => {
 });
 $('btnCalcBatch').addEventListener('click', () => {
   if (!formState.basket.length){ alert('個批仲係空 —— 撳「➕ 加落呢批」加咗啲日子先。'); return; }
+  if (editTargetId != null){
+    // 改緊某單就順手將改好嗰日入埋批，唔會走漏
+    const t = buildFormText();
+    if (t){ formState.basket.push(t); saveForm(); renderBasket(); }
+  }
   $('input').value = formState.basket.join('\n=====\n');
   saveSettings();
   runCalc(false);
+  finishEdit();
 });
 $('btnClearBasket').addEventListener('click', () => {
   if (!formState.basket.length) return;
@@ -1389,6 +1464,17 @@ $('formCard').addEventListener('change', ev => {
   }
 });
 $('formCard').addEventListener('click', ev => {
+  const bc = ev.target.closest('#basketList .basketChip');
+  if (bc){
+    const i = +bc.dataset.i;
+    if (loadTextIntoForm(formState.basket[i])){
+      formState.basket.splice(i, 1);
+      saveForm(); renderBasket();
+      $('formCard').scrollIntoView({ behavior: 'auto', block: 'start' });
+      alert('已攞返呢日入去個表格 —— 改完（例如改日期）再撳「➕ 加落呢批」或者直接計數。');
+    }
+    return;
+  }
   const bx = ev.target.closest('.basketx');
   if (bx){
     formState.basket.splice(+bx.dataset.i, 1);
@@ -1678,7 +1764,7 @@ function renderHist(){
         + `<td>${esc(r.date || r.ts.slice(0, 10))}</td><td>${esc(r.venue || '—')}</td>`
         + `<td class="num">${fmtMoney(r.totalFee)}</td><td class="num">${fmtMoney(r.collect)}</td><td class="num">${fmtMoney(r.payBack)}</td>`
         + `<td>${st}</td>`
-        + `<td><button class="btn-sm loadBtn" data-id="${r.id}">↺ 載入</button> <button class="btn-sm delBtn" data-id="${r.id}">✕</button></td></tr>`;
+        + `<td><button class="btn-sm loadBtn" data-id="${r.id}">↺ 載入</button> <button class="btn-sm editBtn" data-id="${r.id}" title="攞入去個表格度改（包括日期），改完計數會取代呢單">✏️ 改</button> <button class="btn-sm delBtn" data-id="${r.id}">✕</button></td></tr>`;
       }).join('');
 }
 
@@ -1691,10 +1777,28 @@ $('histTable').addEventListener('click', ev => {
     renderHist();
     return;
   }
+  const edit = ev.target.closest('.editBtn');
+  if (edit){
+    const rec = loadHist().find(r => r.id === +edit.dataset.id);
+    if (!rec) return;
+    if (String(rec.raw).includes('=====')){
+      alert('呢單係合併結算，唔可以直接改 —— 要改就改返原本嗰啲單日記錄。');
+      return;
+    }
+    if (!loadTextIntoForm(rec.raw)){
+      alert('呢單讀唔返入表格（可能係好舊嘅格式） —— 用「↺ 載入」喺文字 mode 度改。');
+      return;
+    }
+    editTargetId = rec.id;
+    $('formCard').scrollIntoView({ behavior: 'auto', block: 'start' });
+    alert('已攞咗呢單入去上面個表格 —— 日期、時間、book 場、打邊個都可以改，改完撳「🧮 計數」就會出返新一單取代呢單。');
+    return;
+  }
   const load = ev.target.closest('.loadBtn');
   if (load){
     const rec = loadHist().find(r => r.id === +load.dataset.id);
     if (rec){
+      editTargetId = null;
       $('input').value = rec.raw;
       saveSettings();
       $('input').scrollIntoView({ behavior: 'auto', block: 'center' });
